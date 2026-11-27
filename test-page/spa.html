@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sample single-page site: try Flagless locally</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 0;
+        color: #1f2933;
+      }
+      header {
+        padding: 20px 32px;
+        border-bottom: 1px solid #e5e7eb;
+        display: flex;
+        justify-content: space-between;
+      }
+      nav a {
+        color: inherit;
+        text-decoration: none;
+        margin-left: 16px;
+        cursor: pointer;
+      }
+      nav a:hover {
+        text-decoration: underline;
+      }
+      main {
+        max-width: 720px;
+        margin: 64px auto;
+        padding: 0 24px;
+      }
+      h1 {
+        font-size: 44px;
+        line-height: 1.1;
+        margin: 0 0 16px;
+      }
+      p.lead {
+        font-size: 20px;
+        color: #52606d;
+        margin: 0 0 32px;
+      }
+      .cta {
+        display: inline-block;
+        background: #2563eb;
+        color: #fff;
+        border: 0;
+        padding: 14px 28px;
+        border-radius: 8px;
+        text-decoration: none;
+        font-size: 16px;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      footer {
+        margin-top: 80px;
+        padding: 24px 32px;
+        color: #7b8794;
+        border-top: 1px solid #e5e7eb;
+      }
+    </style>
+
+    <!-- 1. Add a site in the dashboard with the URL http://localhost:5500 -->
+    <!-- 2. Replace the line below with the snippet the dashboard shows you -->
+    <!-- <script src="http://localhost:4000/snippet.js" data-site="PASTE_YOUR_SITE_KEY"></script> -->
+    <script
+      src="http://localhost:4000/snippet.js"
+      data-site="4430548201"
+    ></script>
+  </head>
+  <body>
+    <header>
+      <strong>Acme Pizza</strong>
+      <nav>
+        <a id="nav-home" href="/">Home</a>
+        <a id="nav-pricing" href="/pricing">Pricing</a>
+      </nav>
+    </header>
+    <main id="view"></main>
+    <footer>Sample single-page site for testing Flagless locally.</footer>
+
+    <script>
+      // This page changes view without a full reload, the way Framer and Next.js sites do.
+      // The snippet has to notice the route change and re-apply changes by itself.
+      function renderHome() {
+        document.getElementById('view').innerHTML =
+          '<h1 id="headline">Hot pizza, delivered in thirty minutes</h1>' +
+          '<p class="lead">Order online and track your driver on the map.</p>' +
+          '<a class="cta" id="order-button" href="#order">Get started</a>';
+      }
+      function renderPricing() {
+        document.getElementById('view').innerHTML = '<p class="lead">Loading prices...</p>';
+        // The real content shows up late on purpose, to prove late elements are still handled.
+        setTimeout(function () {
+          document.getElementById('view').innerHTML =
+            '<h1 id="pricing-headline">Simple pricing</h1>' +
+            '<p class="lead">One pizza, one price. No surprises.</p>' +
+            '<button class="cta" id="pricing-button" type="button">Choose a plan</button>';
+        }, 300);
+      }
+      function route() {
+        if (location.pathname === '/pricing') renderPricing();
+        else renderHome();
+      }
+      function go(path) {
+        history.pushState({}, '', path);
+        route();
+      }
+      document.getElementById('nav-home').addEventListener('click', function (e) {
+        e.preventDefault();
+        go('/');
+      });
+      document.getElementById('nav-pricing').addEventListener('click', function (e) {
+        e.preventDefault();
+        go('/pricing');
+      });
+      window.addEventListener('popstate', route);
+      route();
+    </script>
+  </body>
+</html>
