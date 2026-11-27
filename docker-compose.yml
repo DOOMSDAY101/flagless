@@ -1,0 +1,18 @@
+# Postgres for the Flagless app itself (not Flagsmith).
+# Host port 5433 so it does not clash with the Postgres that Flagsmith's own compose file starts on 5432.
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: flagless-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flagless
+      POSTGRES_PASSWORD: flagless
+      POSTGRES_DB: flagless
+    ports:
+      - "5433:5432"
+    volumes:
+      - flagless_pgdata:/var/lib/postgresql/data
+
+volumes:
+  flagless_pgdata:
