@@ -24,8 +24,8 @@ type InstallPlatform = "framer" | "code";
 
 // Replace these with the real YouTube links when both walkthroughs are ready.
 const installVideoUrl: Record<InstallPlatform, string> = {
-  framer: "https://youtu.be/CODE_ID",
-  code: "https://youtu.be/CODE_ID",
+  framer: "https://youtu.be/BaKQSfawNg4",
+  code: "https://youtu.be/eoTdXgCsdIs",
 };
 
 // Accept a normal YouTube link (watch or youtu.be) and turn it into one an iframe can play.
