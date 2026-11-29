@@ -171,15 +171,6 @@ npx tsc --noEmit
 npm run build
 ```
 
-## Known limits
-
-- Flagsmith Experimentation is Beta, and its admin API calls were written from public docs, not verified against a
-  live instance. A failed sync still saves the change and shows a "Try again" notice.
-- Results appear only after Flagsmith has experiment numbers; the dashboard waits rather than counting locally.
-- Flagsmith refreshes its charts about once every five minutes, and each visitor is counted once per test.
-- The snippet runs once per full page load; it does not re-apply on single-page-app route changes.
-- No database migrations, rate limiting, email verification or password reset yet.
-
 ## Tech
 
 TypeScript 5, Node 18+, Express, Sequelize, PostgreSQL, JWT, bcryptjs, morgan, zod, swagger-jsdoc, ts-node-dev,
