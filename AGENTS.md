@@ -62,10 +62,10 @@ flagless/
 │       ├── server.ts            starts DB + listens
 │       ├── app.ts               Express setup: morgan, helmet, CORS, parsers, routes, Swagger
 │       ├── config/              env.ts (all env vars), database.ts (Sequelize), swagger.ts
-│       ├── routes/              URL → controller wiring + the Swagger doc blocks
-│       ├── controllers/         thin HTTP handlers (parse request, call a service, send response)
-│       ├── services/            ALL business logic
-│       ├── models/              Sequelize models, each with its own interfaces and associate()
+│       ├── routes/              URL → controller wiring + the Swagger doc blocks (includes release.routes.ts)
+│       ├── controllers/         thin HTTP handlers (parse request, call a service, send response; includes release.controller.ts)
+│       ├── services/            ALL business logic (includes release.service.ts)
+│       ├── models/              Sequelize models, each with its own interfaces and associate() (includes release.model.ts)
 │       ├── validators/          zod schemas (schemas.ts) and the input types inferred from them
 │       ├── middleware/          auth.ts, error.ts, validate.ts
 │       ├── utils/               errors.ts, instruction.ts, associations.ts

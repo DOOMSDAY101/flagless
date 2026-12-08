@@ -76,6 +76,23 @@ export interface Results {
   verdict: Verdict;
 }
 
+export type ReleaseAction = 'created' | 'edited' | 'paused' | 'resumed' | 'rolled_out' | 'restored' | 'deleted';
+export type ReleaseSource = 'dashboard' | 'editor';
+
+export interface ChangeSnapshot {
+  name: string;
+  kind: ChangeKind;
+  action: ChangeAction;
+  target: string | null;
+  value: string | null;
+  options: ActionOptions;
+  audience: Audience;
+  splitPercent: number;
+  goalSelector: string | null;
+  status: ChangeStatus;
+  winner: Variant | null;
+}
+
 export interface SiteDTO {
   id: string;
   name: string;

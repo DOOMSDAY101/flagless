@@ -3,8 +3,8 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useParams, useRouter } from 'next/navigation';
 import { api, errorMessage } from '@/lib/api';
-import type { Change, Site, Variant } from '@/lib/types';
-import { describeWhat, describeWho, percent, sourceNote, statusLabel, verdictCopy } from '@/lib/format';
+import type { Change, Release, Site, Variant } from '@/lib/types';
+import { describeRelease, describeWhat, describeWho, percent, sourceNote, statusLabel, verdictCopy } from '@/lib/format';
 import StatusPill from '@/components/StatusPill';
 import Switch from '@/components/Switch';
 import WinMeter from '@/components/WinMeter';
@@ -15,6 +15,23 @@ function waitingTime(from: number, now: number): string {
   return `${Math.floor(seconds / 60)}m ${seconds % 60}s`;
 }
 
+function sameAsCurrent(change: Change, release: Release): boolean {
+  const a = release.after;
+  if (!a) return false;
+  return (
+    a.name === change.name &&
+    a.value === (change.value ?? null) &&
+    JSON.stringify(a.options || {}) === JSON.stringify(change.options || {}) &&
+    JSON.stringify(a.audience || {}) === JSON.stringify(change.audience || {}) &&
+    a.splitPercent === change.splitPercent &&
+    (a.goalSelector ?? null) === (change.goalSelector ?? null)
+  );
+}
+
+function when(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+}
+
 export default function ChangePage() {
   const { id: siteId, changeId } = useParams<{ id: string; changeId: string }>();
   const router = useRouter();
@@ -23,17 +40,28 @@ export default function ChangePage() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [value, setValue] = useState('');
+  const [note, setNote] = useState('');
   const [now, setNow] = useState(() => Date.now());
   const [waitStart, setWaitStart] = useState<number | null>(null);
+  const [releases, setReleases] = useState<Release[] | null>(null);
+  const [moreReleases, setMoreReleases] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
 
   const load = useCallback(
     () => api<{ change: Change }>(`/changes/${changeId}`).then((d) => { setChange(d.change); return d.change; }),
     [changeId]
   );
+  const loadReleases = useCallback(async () => {
+    const d = await api<{ releases: Release[] }>(`/changes/${changeId}/releases?limit=20`);
+    setReleases(d.releases);
+    setMoreReleases(d.releases.length === 20);
+  }, [changeId]);
+
   useEffect(() => {
     load().then((c) => setValue(c.value || '')).catch((e: unknown) => setError(errorMessage(e)));
     api<{ site: Site }>(`/sites/${siteId}`).then((d) => setSite(d.site)).catch(() => {});
-  }, [load, siteId]);
+    loadReleases().catch(() => setReleases([]));
+  }, [load, loadReleases, siteId]);
 
   const isLiveTest = change && change.kind === 'test' && change.status === 'running';
   useEffect(() => {
@@ -53,12 +81,19 @@ export default function ChangePage() {
     return () => clearInterval(t);
   }, [waitingForResults]);
 
+  async function refresh() {
+    const c = await load();
+    setValue(c.value || '');
+    await loadReleases();
+  }
+
   async function act(fn: () => Promise<unknown>) {
     setError('');
     setBusy(true);
     try {
       await fn();
-      await load();
+      setNote('');
+      await refresh();
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -66,16 +101,20 @@ export default function ChangePage() {
     }
   }
 
-  const toggleLive = (on: boolean) => act(() => api(`/changes/${changeId}/${on ? 'resume' : 'pause'}`, { method: 'POST' }));
+  const toggleLive = (on: boolean) => act(() => api(`/changes/${changeId}/${on ? 'resume' : 'pause'}`, { method: 'POST', body: { note: note || undefined } }));
   const rollout = (winner: Variant) => {
     const msg = winner === 'B'
       ? 'Everyone will see the new version. You can change it again later from the editor.'
       : 'Everyone will keep seeing your original. The new version is switched off.';
     if (!window.confirm(msg)) return;
-    act(() => api(`/changes/${changeId}/rollout`, { method: 'POST', body: { winner } }));
+    act(() => api(`/changes/${changeId}/rollout`, { method: 'POST', body: { winner, note: note || undefined } }));
   };
-  const saveValue = () => act(() => api(`/changes/${changeId}`, { method: 'PATCH', body: { value } }));
+  const saveValue = () => act(() => api(`/changes/${changeId}`, { method: 'PATCH', body: { value, note: note || undefined } }));
   const resync = () => act(() => api(`/changes/${changeId}/resync`, { method: 'POST' }));
+  const restore = (releaseId: string) => {
+    if (!window.confirm('Bring this version back? It will go live now.')) return;
+    act(() => api(`/changes/${changeId}/restore`, { method: 'POST', body: { releaseId, note: note || undefined } }));
+  };
   async function remove() {
     if (!window.confirm('Delete this change? Visitors go back to seeing your original page.')) return;
     try {
@@ -83,6 +122,20 @@ export default function ChangePage() {
       router.push(`/sites/${siteId}`);
     } catch (err) {
       setError(errorMessage(err));
+    }
+  }
+  async function showMore() {
+    if (!releases || releases.length === 0) return;
+    setLoadingMore(true);
+    try {
+      const last = releases[releases.length - 1];
+      const d = await api<{ releases: Release[] }>(`/changes/${changeId}/releases?limit=20&before=${encodeURIComponent(last.id)}`);
+      setReleases([...releases, ...d.releases]);
+      setMoreReleases(d.releases.length === 20);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoadingMore(false);
     }
   }
 
@@ -219,6 +272,16 @@ export default function ChangePage() {
         </div>
       </div>
 
+      {!finished && (
+        <div className="section">
+          <div className="panel">
+            <label className="label" htmlFor="history-note">Add a note to the history</label>
+            <input id="history-note" type="text" value={note} onChange={(e) => setNote(e.target.value)} maxLength={200} placeholder="Optional note for the next action" />
+            <p className="hint">Sent with the next action, then cleared.</p>
+          </div>
+        </div>
+      )}
+
       {!finished && change.kind === 'test' && (
         <div className="section">
           <div className="action-bar">
@@ -226,6 +289,43 @@ export default function ChangePage() {
           </div>
         </div>
       )}
+
+      <div className="section">
+        <h2>History</h2>
+        <div className="panel">
+          {!releases ? (
+            <p className="muted small" style={{ margin: 0 }}>Loading history…</p>
+          ) : releases.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>History starts from when this was added to Flagless.</p>
+          ) : (
+            <div className="rows">
+              {releases.map((r) => {
+                const canRestore = ['created', 'edited', 'restored'].includes(r.action) && r.after && !finished && !sameAsCurrent(change, r);
+                return (
+                  <div key={r.id} className="row-item" style={{ alignItems: 'flex-start' }}>
+                    <div>
+                      <div className="row-title">{describeRelease(r)}</div>
+                      <div className="row-sub">
+                        {r.actor ? r.actor.email : 'Unknown'} · {when(r.createdAt)}{r.note ? ` · ${r.note}` : ''}
+                      </div>
+                    </div>
+                    {canRestore && (
+                      <div className="row-meta">
+                        <button className="btn btn-quiet btn-sm" onClick={() => restore(r.id)} disabled={busy}>Restore this version</button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {releases && moreReleases && (
+            <div style={{ marginTop: 14 }}>
+              <button className="btn btn-line btn-sm" onClick={showMore} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'Show more'}</button>
+            </div>
+          )}
+        </div>
+      </div>
 
       <div className="section">
         <button className="btn btn-quiet btn-bad" onClick={remove}>Delete this change</button>

@@ -68,6 +68,29 @@ const swaggerSpec = swaggerJsdoc({
             },
           ],
         },
+        Release: {
+          type: 'object',
+          properties: {
+            id: { type: 'string', format: 'uuid' },
+            siteId: { type: 'string', format: 'uuid' },
+            changeId: { type: 'string', format: 'uuid' },
+            changeName: { type: 'string' },
+            action: { type: 'string', enum: ['created', 'edited', 'paused', 'resumed', 'rolled_out', 'restored', 'deleted'] },
+            source: { type: 'string', enum: ['dashboard', 'editor'] },
+            note: { type: 'string', nullable: true },
+            before: { type: 'object', nullable: true },
+            after: { type: 'object', nullable: true },
+            createdAt: { type: 'string', format: 'date-time' },
+            actor: {
+              type: 'object',
+              nullable: true,
+              properties: {
+                id: { type: 'string', format: 'uuid' },
+                email: { type: 'string' },
+              },
+            },
+          },
+        },
         Site: {
           type: 'object',
           properties: {

@@ -86,3 +86,35 @@ export interface ChangeInput {
   splitPercent: number;
   goalSelector: string | null;
 }
+
+export type ReleaseAction = 'created' | 'edited' | 'paused' | 'resumed' | 'rolled_out' | 'restored' | 'deleted';
+export type ReleaseSource = 'dashboard' | 'editor';
+
+export interface ChangeSnapshot {
+  name: string;
+  kind: ChangeKind;
+  action: ChangeAction;
+  target: string | null;
+  value: string | null;
+  options: ActionOptions;
+  audience: Audience;
+  splitPercent: number;
+  goalSelector: string | null;
+  status: ChangeStatus;
+  winner: Variant | null;
+}
+
+export interface Release {
+  id: string;
+  siteId: string;
+  changeId: string;
+  changeName: string;
+  action: ReleaseAction;
+  source: ReleaseSource;
+  note: string | null;
+  before: ChangeSnapshot | null;
+  after: ChangeSnapshot | null;
+  createdAt: string;
+  actor: { id: string; email: string } | null;
+}
+

@@ -42,7 +42,7 @@ export const editSession = asyncHandler(async (req, res) => {
 // Saving on an element that already has a live change updates that change instead of adding a second.
 export const editCreateChange = asyncHandler(async (req, res) => {
   const site = currentSite(req);
-  const change = await changeService.createOrReplaceLive(site, req.body as CreateChangeInput);
+  const change = await changeService.createOrReplaceLive(site, req.body as CreateChangeInput, { userId: site.userId, source: 'editor' });
   res.status(201).json({
     change,
     dashboardUrl: `${env.frontendUrl}/sites/${site.id}/changes/${change.id}`,

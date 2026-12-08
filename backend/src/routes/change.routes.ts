@@ -108,10 +108,17 @@ router.patch('/changes/:id', validate(schemas.updateChange), ctrl.update);
  *     security: [{ cookieAuth: [] }]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               note: { type: string, maxLength: 200 }
  *     responses:
  *       200: { description: Paused (the flag is switched off in Flagsmith) }
  */
-router.post('/changes/:id/pause', ctrl.pause);
+router.post('/changes/:id/pause', validate(schemas.noteBody), ctrl.pause);
 
 /**
  * @openapi
@@ -122,10 +129,17 @@ router.post('/changes/:id/pause', ctrl.pause);
  *     security: [{ cookieAuth: [] }]
  *     parameters:
  *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             properties:
+ *               note: { type: string, maxLength: 200 }
  *     responses:
  *       200: { description: Running again }
  */
-router.post('/changes/:id/resume', ctrl.resume);
+router.post('/changes/:id/resume', validate(schemas.noteBody), ctrl.resume);
 
 /**
  * @openapi
@@ -146,10 +160,38 @@ router.post('/changes/:id/resume', ctrl.resume);
  *             required: [winner]
  *             properties:
  *               winner: { type: string, enum: [A, B] }
+ *               note: { type: string, maxLength: 200 }
  *     responses:
  *       200: { description: Rolled out }
  */
 router.post('/changes/:id/rollout', validate(schemas.rollout), ctrl.rollout);
+
+/**
+ * @openapi
+ * /api/changes/{id}/restore:
+ *   post:
+ *     tags: [Changes]
+ *     summary: Restore an earlier version of a change
+ *     description: Copies the saved version into the live change, syncs it, and records a new history entry. Finished changes cannot be restored.
+ *     security: [{ cookieAuth: [] }]
+ *     parameters:
+ *       - { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+ *     requestBody:
+ *       required: true
+ *       content:
+ *         application/json:
+ *           schema:
+ *             type: object
+ *             required: [releaseId]
+ *             properties:
+ *               releaseId: { type: string, format: uuid }
+ *               note: { type: string, maxLength: 200 }
+ *     responses:
+ *       200: { description: Restored }
+ *       400: { description: Cannot restore this version }
+ *       404: { description: Change or version not found }
+ */
+router.post('/changes/:id/restore', validate(schemas.restore), ctrl.restore);
 
 /**
  * @openapi
