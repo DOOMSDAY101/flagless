@@ -19,6 +19,8 @@ const audience = z
   })
   .default({});
 
+const note = z.string().trim().max(200).optional();
+
 const changeBase = z.object({
   name: z.string().trim().min(1).max(160),
   kind: z.enum(['everyone', 'test', 'audience']),
@@ -30,6 +32,7 @@ const changeBase = z.object({
   splitPercent: z.number().int().min(5).max(95).default(50),
   goalSelector: z.string().trim().max(1000).nullish(),
   fallbackText: z.string().trim().max(200).nullish(),
+  note,
 });
 
 export const createChange = changeBase.superRefine((c, ctx) => {
@@ -55,10 +58,24 @@ export const updateChange = z
     audience,
     splitPercent: z.number().int().min(5).max(95),
     goalSelector: z.string().trim().max(1000).nullable(),
+    note,
   })
   .partial();
 
-export const rollout = z.object({ winner: z.enum(['A', 'B']) });
+export const rollout = z.object({ winner: z.enum(['A', 'B']), note });
+
+export const restore = z.object({ releaseId: z.string().uuid(), note });
+
+export const noteBody = z.preprocess((v) => v ?? {}, z.object({ note }));
+
+export const listReleases = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20),
+  offset: z.coerce.number().int().min(0).default(0),
+  before: z.string().uuid().optional(),
+  changeId: z.string().uuid().optional(),
+  q: z.string().trim().max(120).optional(),
+  action: z.enum(['created', 'edited', 'paused', 'resumed', 'rolled_out', 'restored', 'deleted']).optional(),
+});
 
 export const evaluate = z.object({
   site: z.string().min(1).max(64),
@@ -86,5 +103,7 @@ export type CreateSiteInput = z.infer<typeof createSite>;
 export type CreateChangeInput = z.infer<typeof createChange>;
 export type UpdateChangeInput = z.infer<typeof updateChange>;
 export type RolloutInput = z.infer<typeof rollout>;
+export type RestoreInput = z.infer<typeof restore>;
+export type ListReleasesInput = z.infer<typeof listReleases>;
 export type EvaluateInput = z.infer<typeof evaluate>;
 export type EventInput = z.infer<typeof event>;

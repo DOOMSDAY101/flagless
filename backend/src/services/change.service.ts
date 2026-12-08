@@ -1,14 +1,16 @@
 import type { InferAttributes } from 'sequelize';
-import { Change, Event } from '../models';
+import { Change, Event, sequelize } from '../models';
 import type { Site } from '../models/site.model';
 import type { ChangeAction, ChangeKind, Results, Variant } from '../types';
 import { AppError } from '../utils/errors';
 import type { CreateChangeInput, UpdateChangeInput } from '../validators/schemas';
 import * as flagsmith from './flagsmith.service';
+import * as releaseService from './release.service';
 import * as results from './results.service';
 import * as siteService from './site.service';
 
 export type ChangeWithResults = InferAttributes<Change> & { results: Results | null };
+export type Actor = releaseService.Actor;
 
 // Push the change into Flagsmith.
 async function trySync(change: Change, site: Site): Promise<Change> {
@@ -63,8 +65,27 @@ function fieldsFrom(data: CreateChangeInput) {
   };
 }
 
-export async function create(site: Site, data: CreateChangeInput): Promise<ChangeWithResults> {
-  const change = await Change.create({ siteId: site.id, ...fieldsFrom(data), status: 'running' });
+function noteOf(data: { note?: string }): string | null {
+  const note = data.note?.trim();
+  return note ? note.slice(0, 200) : null;
+}
+
+export async function create(site: Site, data: CreateChangeInput, actor: Actor): Promise<ChangeWithResults> {
+  const change = await sequelize.transaction(async (tx) => {
+    const c = await Change.create({ siteId: site.id, ...fieldsFrom(data), status: 'running' }, { transaction: tx });
+    await releaseService.record({
+      siteId: site.id,
+      changeId: c.id,
+      changeName: c.name,
+      action: 'created',
+      actor,
+      before: null,
+      after: releaseService.snapshot(c),
+      note: noteOf(data),
+      transaction: tx,
+    });
+    return c;
+  });
   await trySync(change, site);
   return withResults(change);
 }
@@ -74,7 +95,7 @@ export async function create(site: Site, data: CreateChangeInput): Promise<Chang
 // Older duplicates (from before this rule) are removed. A running test is left alone because it has
 // results; the editor shows the message below instead. Finished changes are history and are never
 // touched, so a change on that element after a test finishes adds a new row next to the old test.
-export async function createOrReplaceLive(site: Site, data: CreateChangeInput): Promise<ChangeWithResults> {
+export async function createOrReplaceLive(site: Site, data: CreateChangeInput, actor: Actor): Promise<ChangeWithResults> {
   const target = data.action === 'banner' ? null : data.target ?? null;
   const matches = await Change.findAll({ where: { siteId: site.id, target }, order: [['createdAt', 'DESC']] });
   const running = matches.filter((c) => c.status === 'running');
@@ -85,12 +106,33 @@ export async function createOrReplaceLive(site: Site, data: CreateChangeInput): 
     );
   }
   const [keep, ...dupes] = running;
-  if (!keep) return create(site, data);
+  if (!keep) return create(site, data, actor);
 
+  const before = releaseService.snapshot(keep);
   keep.set({ ...fieldsFrom(data), status: 'running', winner: null });
-  await keep.save();
-  await trySync(keep, site);
-  for (const dupe of dupes) await remove(site.userId, dupe.id);
+  const after = releaseService.snapshot(keep);
+  if (!releaseService.sameSnapshot(before, after)) {
+    await sequelize.transaction(async (tx) => {
+      await keep.save({ transaction: tx });
+      await releaseService.record({
+        siteId: site.id,
+        changeId: keep.id,
+        changeName: keep.name,
+        action: 'edited',
+        actor,
+        before,
+        after,
+        note: noteOf(data),
+        transaction: tx,
+      });
+    });
+    await trySync(keep, site);
+  }
+  for (const dupe of dupes) {
+    await flagsmith.removeChange(dupe);
+    await Event.destroy({ where: { changeId: dupe.id } });
+    await dupe.destroy();
+  }
   return withResults(keep);
 }
 
@@ -115,29 +157,116 @@ export async function get(userId: string, id: string): Promise<ChangeWithResults
   return withResults(change);
 }
 
-export async function update(userId: string, id: string, patch: UpdateChangeInput): Promise<ChangeWithResults> {
+export async function update(userId: string, id: string, patch: UpdateChangeInput, actor: Actor): Promise<ChangeWithResults> {
   const { change, site } = await getOwned(userId, id);
   if (change.status === 'completed') throw new AppError(400, 'This change is finished. Create a new one to test again.');
-  change.set(patch);
-  await change.save();
-  await trySync(change, site);
+  const before = releaseService.snapshot(change);
+  const { note, ...fields } = patch;
+  change.set(fields);
+  const after = releaseService.snapshot(change);
+  if (!releaseService.sameSnapshot(before, after)) {
+    await sequelize.transaction(async (tx) => {
+      await change.save({ transaction: tx });
+      await releaseService.record({
+        siteId: site.id,
+        changeId: change.id,
+        changeName: change.name,
+        action: 'edited',
+        actor,
+        before,
+        after,
+        note: noteOf({ note }),
+        transaction: tx,
+      });
+    });
+    await trySync(change, site);
+  }
   return withResults(change);
 }
 
-export async function setStatus(userId: string, id: string, status: 'running' | 'paused'): Promise<ChangeWithResults> {
+export async function setStatus(userId: string, id: string, status: 'running' | 'paused', actor: Actor, note?: string): Promise<ChangeWithResults> {
   const { change, site } = await getOwned(userId, id);
   if (change.status === 'completed') throw new AppError(400, 'This change is finished.');
+  const before = releaseService.snapshot(change);
   change.status = status;
-  await change.save();
+  const after = releaseService.snapshot(change);
+  await sequelize.transaction(async (tx) => {
+    await change.save({ transaction: tx });
+    await releaseService.record({
+      siteId: site.id,
+      changeId: change.id,
+      changeName: change.name,
+      action: status === 'paused' ? 'paused' : 'resumed',
+      actor,
+      before,
+      after,
+      note: noteOf({ note }),
+      transaction: tx,
+    });
+  });
   await trySync(change, site);
   return withResults(change);
 }
 
-export async function rollout(userId: string, id: string, winner: Variant): Promise<ChangeWithResults> {
+export async function rollout(userId: string, id: string, winner: Variant, actor: Actor, note?: string): Promise<ChangeWithResults> {
   const { change, site } = await getOwned(userId, id);
+  const before = releaseService.snapshot(change);
   change.status = 'completed';
   change.winner = winner;
-  await change.save();
+  const after = releaseService.snapshot(change);
+  await sequelize.transaction(async (tx) => {
+    await change.save({ transaction: tx });
+    await releaseService.record({
+      siteId: site.id,
+      changeId: change.id,
+      changeName: change.name,
+      action: 'rolled_out',
+      actor,
+      before,
+      after,
+      note: noteOf({ note }),
+      transaction: tx,
+    });
+  });
+  await trySync(change, site);
+  return withResults(change);
+}
+
+export async function restore(userId: string, id: string, releaseId: string, actor: Actor, note?: string): Promise<ChangeWithResults> {
+  const { change, site } = await getOwned(userId, id);
+  if (change.status === 'completed') throw new AppError(400, 'This change is finished. Create a new one to change it again.');
+  const release = await releaseService.findOwnedRelease(userId, id, releaseId);
+  if (!release.after || !['created', 'edited', 'restored'].includes(release.action)) {
+    throw new AppError(400, 'This version cannot be restored.');
+  }
+  const before = releaseService.snapshot(change);
+  change.set({
+    name: release.after.name,
+    value: release.after.value,
+    options: release.after.options || {},
+    audience: release.after.audience || {},
+    splitPercent: release.after.splitPercent,
+    goalSelector: release.after.goalSelector,
+  });
+  const after = releaseService.snapshot(change);
+  if (releaseService.sameSnapshot(before, after)) {
+    throw new AppError(400, 'This version is already live.');
+  }
+  const when = new Date(release.createdAt).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
+  await sequelize.transaction(async (tx) => {
+    await change.save({ transaction: tx });
+    await releaseService.record({
+      siteId: site.id,
+      changeId: change.id,
+      changeName: change.name,
+      action: 'restored',
+      actor,
+      before,
+      after,
+      note: noteOf({ note }) || `Restored the version from ${when}.`,
+      transaction: tx,
+    });
+  });
   await trySync(change, site);
   return withResults(change);
 }
@@ -148,9 +277,27 @@ export async function resync(userId: string, id: string): Promise<ChangeWithResu
   return withResults(change);
 }
 
-export async function remove(userId: string, id: string): Promise<void> {
-  const { change } = await getOwned(userId, id);
+async function removeInternal(site: Site, change: Change, actor: Actor): Promise<void> {
+  const before = releaseService.snapshot(change);
+  await sequelize.transaction(async (tx) => {
+    await releaseService.record({
+      siteId: site.id,
+      changeId: change.id,
+      changeName: change.name,
+      action: 'deleted',
+      actor,
+      before,
+      after: null,
+      note: null,
+      transaction: tx,
+    });
+    await Event.destroy({ where: { changeId: change.id }, transaction: tx });
+    await change.destroy({ transaction: tx });
+  });
   await flagsmith.removeChange(change);
-  await Event.destroy({ where: { changeId: change.id } });
-  await change.destroy();
+}
+
+export async function remove(userId: string, id: string, actor: Actor): Promise<void> {
+  const { change, site } = await getOwned(userId, id);
+  await removeInternal(site, change, actor);
 }

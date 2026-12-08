@@ -2,6 +2,7 @@ import User from '../models/user.model';
 import Site from '../models/site.model';
 import Change from '../models/change.model';
 import Event from '../models/event.model';
+import Release from '../models/release.model';
 
 //this file is used to associate models together.
 
@@ -10,6 +11,7 @@ const models = {
   Site,
   Change,
   Event,
+  Release,
 };
 
 Object.values(models).forEach((model) => {

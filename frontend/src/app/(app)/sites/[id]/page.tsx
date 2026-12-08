@@ -9,9 +9,11 @@ import type {
   ChangeAction,
   ChangeInput,
   ChangeKind,
+  Release,
   Site,
 } from "@/lib/types";
 import {
+  describeRelease,
   describeWhat,
   describeWho,
   statusLabel,
@@ -73,6 +75,11 @@ export default function SitePage() {
   const router = useRouter();
   const [site, setSite] = useState<Site | null>(null);
   const [changes, setChanges] = useState<Change[] | null>(null);
+  const [releases, setReleases] = useState<Release[] | null>(null);
+  const [relQ, setRelQ] = useState('');
+  const [relAction, setRelAction] = useState('');
+  const [relPage, setRelPage] = useState(1);
+  const [relTotal, setRelTotal] = useState(0);
   const [error, setError] = useState("");
   const [opening, setOpening] = useState(false);
   const [platform, setPlatform] = useState<InstallPlatform>("framer");
@@ -92,11 +99,34 @@ export default function SitePage() {
       ),
     [id],
   );
+  const relLimit = 10;
+  const loadReleases = useCallback(
+    async (q: string, action: string, page: number) => {
+      const params = new URLSearchParams({ limit: String(relLimit), offset: String((page - 1) * relLimit) });
+      if (q.trim()) params.set('q', q.trim());
+      if (action) params.set('action', action);
+      const d = await api<{ releases: Release[]; total: number }>(`/sites/${id}/releases?${params.toString()}`);
+      setReleases(d.releases);
+      setRelTotal(d.total);
+    },
+    [id],
+  );
 
   useEffect(() => {
     loadSite().catch((e: unknown) => setError(errorMessage(e)));
     loadChanges().catch((e: unknown) => setError(errorMessage(e)));
   }, [loadSite, loadChanges]);
+
+  useEffect(() => {
+    setRelPage(1);
+  }, [relQ, relAction]);
+
+  useEffect(() => {
+    const t = setTimeout(() => {
+      loadReleases(relQ, relAction, relPage).catch(() => { setReleases([]); setRelTotal(0); });
+    }, relQ ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [loadReleases, relQ, relAction, relPage]);
 
   // Until the snippet has loaded once on the real site, keep checking.
   useEffect(() => {
@@ -417,6 +447,78 @@ export default function SitePage() {
           )}
         </div>
       )}
+
+      <div className="section">
+        <h2>Recent activity</h2>
+        <div className="panel">
+          <div className="grid-2" style={{ marginBottom: 14 }}>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label htmlFor="rel-q">Search</label>
+              <input id="rel-q" type="text" value={relQ} onChange={(e) => setRelQ(e.target.value)} placeholder="Name or note" />
+            </div>
+            <div className="field" style={{ marginBottom: 0 }}>
+              <label htmlFor="rel-action">Filter</label>
+              <select id="rel-action" value={relAction} onChange={(e) => setRelAction(e.target.value)}>
+                <option value="">All activity</option>
+                <option value="created">Went live</option>
+                <option value="edited">Edited</option>
+                <option value="paused">Paused</option>
+                <option value="resumed">Resumed</option>
+                <option value="rolled_out">Rolled out</option>
+                <option value="restored">Restored</option>
+                <option value="deleted">Deleted</option>
+              </select>
+            </div>
+          </div>
+          {!releases ? (
+            <p className="muted small" style={{ margin: 0 }}>Loading history…</p>
+          ) : releases.length === 0 ? (
+            <p className="muted" style={{ margin: 0 }}>{relQ.trim() || relAction ? 'No matching activity.' : 'No activity yet.'}</p>
+          ) : (
+            <div className="rows">
+              {releases.map((r) => {
+                const known = changes === null ? true : changes.some((c) => c.id === r.changeId);
+                const name = known ? r.changeName : `${r.changeName} (deleted)`;
+                return (
+                  <div key={r.id} className="row-item">
+                    <div>
+                      <div className="row-title">
+                        {known ? <Link href={`/sites/${id}/changes/${r.changeId}`}>{name}</Link> : name}
+                      </div>
+                      <div className="row-sub">{describeRelease(r)}</div>
+                    </div>
+                    <div className="row-meta">
+                      <span className="small muted">{r.actor ? r.actor.email : 'Unknown'} · {new Date(r.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {releases && (
+            <div className="pager">
+              <button className="btn btn-line btn-sm" onClick={() => setRelPage((p) => Math.max(1, p - 1))} disabled={relPage <= 1} aria-label="Previous page">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6" /></svg>
+              </button>
+              {Array.from({ length: Math.max(1, Math.ceil(relTotal / relLimit)) }, (_, i) => i + 1)
+                .filter((n, _i, arr) => n === 1 || n === arr.length || Math.abs(n - relPage) <= 1)
+                .reduce<(number | string)[]>((acc, n, i, arr) => {
+                  if (i > 0 && n - (arr[i - 1] as number) > 1) acc.push('...');
+                  acc.push(n);
+                  return acc;
+                }, [])
+                .map((n, i) => typeof n === 'string' ? (
+                  <span key={`gap-${i}`} className="muted small" style={{ padding: '0 4px' }}>…</span>
+                ) : (
+                  <button key={n} className={`btn btn-sm ${n === relPage ? 'btn-primary' : 'btn-line'}`} onClick={() => setRelPage(n)} aria-current={n === relPage ? 'page' : undefined}>{n}</button>
+                ))}
+              <button className="btn btn-line btn-sm" onClick={() => setRelPage((p) => Math.min(Math.max(1, Math.ceil(relTotal / relLimit)), p + 1))} disabled={relPage >= Math.max(1, Math.ceil(relTotal / relLimit))} aria-label="Next page">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18" /></svg>
+              </button>
+            </div>
+          )}
+        </div>
+      </div>
 
       {site.verified && (
         <div className="section">

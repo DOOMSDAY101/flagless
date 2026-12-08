@@ -56,3 +56,43 @@ export const percent = (n: number): string => `${(n * 100).toFixed(1)}%`;
 export function sourceNote(): string {
   return 'Counted by Flagsmith.';
 }
+
+export function describeRelease(r: Pick<import('./types').Release, 'action' | 'before' | 'after'>): string {
+  switch (r.action) {
+    case 'created':
+      return 'Went live.';
+    case 'paused':
+      return 'Paused.';
+    case 'resumed':
+      return 'Resumed.';
+    case 'deleted':
+      return 'Deleted.';
+    case 'rolled_out':
+      if (r.after?.winner === 'B') return 'Rolled out the new version to everyone.';
+      if (r.after?.winner === 'A') return 'Kept the original.';
+      return 'Finished.';
+    case 'restored':
+      return 'Restored an earlier version.';
+    case 'edited': {
+      const b = r.before;
+      const a = r.after;
+      if (!b || !a) return 'Edited the details.';
+      if (b.value !== a.value) {
+        if (a.action === 'color') return `Changed the color from “${b.value ?? ''}” to “${a.value ?? ''}”.`;
+        if (a.action === 'banner') return `Changed the banner message to “${a.value ?? ''}”.`;
+        return `Changed the text from “${b.value ?? ''}” to “${a.value ?? ''}”.`;
+      }
+      if (b.name !== a.name) return `Renamed to “${a.name}”.`;
+      if (JSON.stringify(b.audience) !== JSON.stringify(a.audience) || b.splitPercent !== a.splitPercent) {
+        if (b.splitPercent !== a.splitPercent && JSON.stringify(b.audience) === JSON.stringify(a.audience)) {
+          return `Changed the split to ${a.splitPercent}% seeing the new version.`;
+        }
+        return 'Changed who sees it.';
+      }
+      if (b.goalSelector !== a.goalSelector) return 'Changed what counts as a win.';
+      return 'Edited the details.';
+    }
+    default:
+      return 'Updated.';
+  }
+}
